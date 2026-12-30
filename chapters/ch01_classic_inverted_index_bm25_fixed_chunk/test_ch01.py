@@ -1,0 +1,36 @@
+"""Tests for Ch01: Inverted Index, BM25, Fixed Chunking, Exact k-NN."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def _load(name: str, filename: str):
+    spec = importlib.util.spec_from_file_location(name, HERE / filename)
+    assert spec and spec.loader
+    mod = importlib.util.module_from_spec(spec)
+    import sys
+    sys.modules[name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_ch01_beginner():
+    mod = _load("rag_ch01_beg", "01_beginner.py")
+    res = mod.run_beginner()
+    assert res["and_query_bm25_search"] == ["d3"]
+    assert "d1" in res["not_query_rag_minus_vector"]
+    assert "d3" not in res["not_query_rag_minus_vector"]
+    assert res["fixed_chunk_count"] >= 2
+
+
+def test_ch01_expert():
+    mod = _load("rag_ch01_exp", "02_expert.py")
+    res = mod.run_expert()
+    assert res["bm25_top3"][0][0] == "d1"
+    assert res["boolean_bm25_not_inverted"] == ["d1", "d5"]
+    assert res["fixed_chunk_table_analysis"]["table_split_detected"] is True
+    assert res["exact_knn_top1_is_target"] is True

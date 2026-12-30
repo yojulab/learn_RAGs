@@ -1,13 +1,68 @@
 services:
+  app:
+    build:
+      context: ..
+      dockerfile: dockers/Dockerfile.app
+    container_name: ${PROJECT_NAME:-learn_RAGs}_app
+    profiles:
+      - app
+      - all
+    env_file:
+      - .env.docker
+    volumes:
+      - ..:/apps/learn_RAGs
+    working_dir: /apps/learn_RAGs
+    stdin_open: true
+    tty: true
+    command: ["tail", "-f", "/dev/null"]
+
   devs:
     build:
       context: .
-    # depends_on:
-    #   - db_mongodb
+    profiles:
+      - legacy
     command: sleep infinity
-  # db_mongodb:
-  #   image: mongo:7
-  #   restart: always
-  #   ports:
-  #     - 27017:27017
-  #   command: mongod --bind_ip 0.0.0.0      
+
+  db_postgres:
+    image: apache/age:${AGE_IMAGE_TAG:-latest}
+    container_name: ${PROJECT_NAME:-learn_RAGs}_db_postgres
+    profiles:
+      - postgres
+      - langfuse
+      - all
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    command: ["postgres", "-c", "shared_preload_libraries=age"]
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-admin}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-admin123}
+      - POSTGRES_DB=${POSTGRES_DB:-db_rags}
+      - TZ=${TZ:-Asia/Seoul}
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ${PROJECT_NAME:-learn_RAGs}_ollama
+    profiles:
+      - ollama
+      - all
+    ports:
+      - "11434:11434"
+    environment:
+      - TZ=${TZ:-Asia/Seoul}
+
+  langfuse:
+    image: ghcr.io/langfuse/langfuse:${LANGFUSE_IMAGE_TAG:-2}
+    container_name: ${PROJECT_NAME:-learn_RAGs}_langfuse
+    profiles:
+      - langfuse
+      - all
+    ports:
+      - "${LANGFUSE_PORT:-3000}:3000"
+    environment:
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-admin}:${POSTGRES_PASSWORD:-admin123}@${POSTGRES_HOST:-db_postgres}:5432/${LANGFUSE_DB_NAME:-db_langfuse}
+      - NEXTAUTH_SECRET=${LANGFUSE_NEXTAUTH_SECRET:-changeme_nextauth_secret_minimum_32_characters}
+      - SALT=${LANGFUSE_SALT:-changeme_salt_minimum_32_characters}
+      - NEXTAUTH_URL=${LANGFUSE_NEXTAUTH_URL:-http://localhost:3000}
+      - TELEMETRY_ENABLED=${LANGFUSE_TELEMETRY_ENABLED:-false}
+    depends_on:
+      - db_postgres

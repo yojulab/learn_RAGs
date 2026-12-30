@@ -17,31 +17,43 @@ flowchart LR
 ```bash
 cd dockers
 ./run.sh --profile app up -d --build
+./run.sh exec app python -m shared.lecture_data
 ./run.sh exec app pytest -v
 ```
 
-로컬 가상환경 실행:
+로컬 가상환경 실행 (`PYTHONPATH` 불필요):
 ```bash
-PYTHONPATH=. /tmp/lecture_venv/bin/pytest chapters -v
+/tmp/lecture_venv/bin/python -m shared.lecture_data
+env -u PYTHONPATH /tmp/lecture_venv/bin/python chapters/ch03_modern_layout_chunking_hybrid_rerank/02_expert.py
+/tmp/lecture_venv/bin/pytest chapters -v
 ```
+
+## 데이터셋 구조 (`data/`)
+
+| 경로 | 용도 | Git 추적 |
+| :--- | :--- | :--- |
+| `data/corpus/enterprise_manuals.md` | 표·조항 포함 마크다운 매뉴얼 | 추적 |
+| `data/corpus/knowledge_docs.jsonl` | 정상 RBAC 문서 12건 + 간접 인젝션 오염 문서 2건 | 추적 |
+| `data/eval/rag_golden_qa.json` | 10건 골든 QA 평가셋 + 동의어 사전 | 추적 |
+| `data/outputs/` | 챕터 실행 산출물 (`ch01_bm25_report.json` ~ `ch04_rag_eval.json`) | `.gitignore` |
 
 ## 실습 트랙 비교
 
 | 트랙 | 파일 | 목적 | 특징 |
 | :--- | :--- | :--- | :--- |
-| 입문자용 (Beginner) | `01_beginner.py` | 핵심 개념 최소 동작 확인 | ~40~70줄, `run_beginner() -> dict` |
-| 실무형 (Expert) | `02_expert.py` | 프로덕션 검증·지표 비교 | ~100~180줄, Pydantic/dataclass 검증, `run_expert() -> dict` |
+| 입문자용 (Beginner) | `01_beginner.py` | 핵심 개념 최소 동작 확인 | `sys.path` 부트스트랩 포함, 직접 실행 가능 |
+| 실무형 (Expert) | `02_expert.py` | 프로덕션 검증·지표 비교 | 디스크 데이터 로드 및 `data/outputs/` 저장 |
 | 최소 노트북 | `lab_minimal.ipynb` | 단계별 실행 및 결과 비교 | nbformat v4, 3~4셀 |
 | 자동 검증 | `test_chXX.py` | 정량 불변량·회귀 검증 | `pytest` 오프라인 실행 |
 
 ## Lecture Chapters (`chapters/ch01~ch04`)
 
-| 챕터 | 디렉터리 | 핵심 주제 |
-| :--- | :--- | :--- |
-| **Ch01** | `chapters/ch01_classic_inverted_index_bm25_fixed_chunk/` | 역색인 & Boolean 검색, Okapi BM25, 고정 길이 청킹 한계, Brute-force Exact k-NN |
-| **Ch02** | `chapters/ch02_classic_weighted_sum_ir_metrics/` | Min-Max 선형 가중합, 불용어/동의어 사전 확장, Precision/Recall/MRR/NDCG@k, 배치 재색인 & ACL |
-| **Ch03** | `chapters/ch03_modern_layout_chunking_hybrid_rerank/` | 레이아웃 보존 & 시맨틱/Parent-Child 청킹, Matryoshka 차원 슬라이싱, BM25+Dense RRF & Cross-Encoder 리랭킹 |
-| **Ch04** | `chapters/ch04_modern_query_transform_ragas_security/` | Multi-Query/Sub-query/Step-Back/HyDE, `[doc_id]` 인용 검증, RAG Triad, SHA-256 증분 색인·캐시·RBAC·인젝션 정화 |
+| 챕터 | 디렉터리 | 핵심 주제 | 산출물 |
+| :--- | :--- | :--- | :--- |
+| **Ch01** | `chapters/ch01_classic_inverted_index_bm25_fixed_chunk/` | 역색인 & Boolean 검색, Okapi BM25, 고정 길이 청킹 표 절단 시연, Exact k-NN | `data/outputs/ch01_bm25_report.json` |
+| **Ch02** | `chapters/ch02_classic_weighted_sum_ir_metrics/` | 골든 QA 선형 가중합, 동의어 확장, P/R/MRR/NDCG@3, ACL & 매뉴얼/FAQ 중복 제거·일관성 점검 | `data/outputs/ch02_ir_metrics.json` |
+| **Ch03** | `chapters/ch03_modern_layout_chunking_hybrid_rerank/` | RAG vs FT vs Long-Context 의사결정 매트릭스, 표 헤더 보존/Semantic/Parent-Child 청킹, MRL & HNSW ANN, RRF & 리랭킹 | `data/outputs/ch03_hybrid_hnsw.json` |
+| **Ch04** | `chapters/ch04_modern_query_transform_ragas_security/` | Multi-Query/Decomp/Step-Back/HyDE, `[doc_id]` 인용 검증, RAG Triad, SHA-256 증분 색인·캐시·RBAC·인젝션 정화 | `data/outputs/ch04_rag_eval.json` |
 
 ---
 

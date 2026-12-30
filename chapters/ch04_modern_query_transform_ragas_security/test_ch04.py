@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+REPO_ROOT = HERE.parents[1]
 
 
 def _load(name: str, filename: str):
@@ -29,6 +30,7 @@ def test_ch04_beginner():
 def test_ch04_expert():
     mod = _load("rag_ch04_exp", "02_expert.py")
     res = mod.run_expert()
+    assert res["corpus_total"] == 14
     assert res["rbac_admin_doc_blocked"] is True
     assert res["injections_sanitized"] >= 2
     assert res["citation_report"]["valid"] is True
@@ -37,3 +39,4 @@ def test_ch04_expert():
     assert res["semantic_cache_hit_before"] is False
     assert res["semantic_cache_hit_after"] is True
     assert res["rag_triad"]["context_precision"] == 1.0
+    assert (REPO_ROOT / "data/outputs/ch04_rag_eval.json").is_file()

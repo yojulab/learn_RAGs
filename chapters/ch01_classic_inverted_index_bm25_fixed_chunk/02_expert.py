@@ -1,149 +1,132 @@
-"""Expert: Okapi BM25, Boolean Engine, Fixed Chunk Table-Split Demo, and Exact k-NN."""
+"""Expert demo: Okapi BM25, Boolean search, fixed-chunk table split & Exact k-NN."""
 
 from __future__ import annotations
 
 import math
 import re
+import sys
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
-from pydantic import BaseModel, Field
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
 
 from shared.env_config import measure_latency, print_report, seed_everything
-
-MARKDOWN_CLAUSE_DOC = (
-    "# 제3조 환불 규정\n"
-    "| 구분 | 기간 | 수수료율 |\n"
-    "| --- | --- | --- |\n"
-    "| 일반 결제 | 7일 이내 | 0% |\n"
-    "| 정기 구독 | 14일 이내 | 10% |\n"
-    "| 장기 약정 | 30일 이내 | 20% |\n"
-    "단, 디지털 콘텐츠 열람 시 환불이 제한됩니다."
-)
-
-
-class BM25Config(BaseModel):
-    k1: float = Field(default=1.5, ge=0.0, le=3.0)
-    b: float = Field(default=0.75, ge=0.0, le=1.0)
-
-
-@dataclass(frozen=True)
-class Document:
-    doc_id: str
-    text: str
+from shared.lecture_data import load_enterprise_manuals, load_knowledge_docs, save_output_json
 
 
 def tokenize(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9가-힣%]+", text.lower())
+    return [t for t in re.split(r"[^0-9a-zA-Z가-힣-]+", text.lower()) if t]
 
 
-class ClassicSearchEngine:
-    def __init__(self, docs: list[Document], config: BM25Config | None = None) -> None:
+class OkapiBM25:
+    """From-scratch Okapi BM25 scorer."""
+
+    def __init__(self, docs: dict[str, str], k1: float = 1.5, b: float = 0.75) -> None:
         self.docs = docs
-        self.cfg = config or BM25Config()
-        self.doc_tokens: dict[str, list[str]] = {d.doc_id: tokenize(d.text) for d in docs}
-        self.term_freqs: dict[str, Counter[str]] = {k: Counter(v) for k, v in self.doc_tokens.items()}
-        self.inverted: dict[str, set[str]] = defaultdict(set)
+        self.k1 = k1
+        self.b = b
+        self.doc_tokens = {did: tokenize(txt) for did, txt in docs.items()}
+        self.doc_tf = {did: Counter(toks) for did, toks in self.doc_tokens.items()}
+        self.doc_len = {did: len(toks) for did, toks in self.doc_tokens.items()}
+        self.avgdl = sum(self.doc_len.values()) / max(len(docs), 1)
         self.df: Counter[str] = Counter()
-        for doc_id, tf in self.term_freqs.items():
+        for tf in self.doc_tf.values():
             for term in tf:
-                self.inverted[term].add(doc_id)
                 self.df[term] += 1
-        self.num_docs = max(len(docs), 1)
-        self.avgdl = sum(len(v) for v in self.doc_tokens.values()) / self.num_docs
+        self.n_docs = len(docs)
 
-    def boolean_search(self, must: list[str], should: list[str] | None = None, must_not: list[str] | None = None) -> list[str]:
-        if must:
-            res = set.intersection(*(self.inverted.get(t.lower(), set()) for t in must))
-        elif should:
-            res = set.union(*(self.inverted.get(t.lower(), set()) for t in should))
-        else:
-            res = {d.doc_id for d in self.docs}
-        if should and must:
-            res = res.intersection(set.union(*(self.inverted.get(t.lower(), set()) for t in should)))
-        for neg in must_not or []:
-            res -= self.inverted.get(neg.lower(), set())
-        return sorted(res)
+    def idf(self, term: str) -> float:
+        n_q = self.df.get(term, 0)
+        return math.log(((self.n_docs - n_q + 0.5) / (n_q + 0.5)) + 1.0)
 
-    def bm25_search(self, query: str, top_k: int = 3) -> list[tuple[str, float]]:
-        q_terms = tokenize(query)
+    def search(self, query: str, top_k: int = 3) -> list[tuple[str, float]]:
+        q_toks = tokenize(query)
         scores: list[tuple[str, float]] = []
-        for doc in self.docs:
-            tf_map = self.term_freqs[doc.doc_id]
-            dl = len(self.doc_tokens[doc.doc_id])
+        for did, tf in self.doc_tf.items():
+            dl = self.doc_len[did]
             score = 0.0
-            for term in q_terms:
-                f = tf_map.get(term, 0)
+            for t in q_toks:
+                f = tf.get(t, 0)
                 if f == 0:
                     continue
-                df = self.df.get(term, 0)
-                idf = math.log((self.num_docs - df + 0.5) / (df + 0.5) + 1.0)
-                denom = f + self.cfg.k1 * (1.0 - self.cfg.b + self.cfg.b * (dl / max(self.avgdl, 1e-9)))
-                score += idf * ((f * (self.cfg.k1 + 1.0)) / denom)
-            scores.append((doc.doc_id, round(score, 4)))
-        scores.sort(key=lambda item: (-item[1], item[0]))
+                denom = f + self.k1 * (1.0 - self.b + self.b * dl / max(self.avgdl, 1e-9))
+                score += self.idf(t) * (f * (self.k1 + 1.0)) / denom
+            scores.append((did, round(score, 4)))
+        scores.sort(key=lambda x: (-x[1], x[0]))
         return scores[:top_k]
 
 
-def analyze_fixed_chunk_table_splits(text: str, chunk_size: int = 45) -> dict[str, Any]:
-    chunks = [text[i : i + chunk_size] for i in range(0, len(text), chunk_size)]
-    broken_table_rows = sum(1 for c in chunks if "|" in c and c.count("|") < 4)
-    header_present = [("| 구분 |" in c) for c in chunks]
-    data_without_header = sum(1 for i, c in enumerate(chunks) if "수수료율" not in c and "%" in c and not header_present[i])
+def analyze_fixed_chunk_table_split(manual_md: str, chunk_size: int = 160) -> dict[str, Any]:
+    """Show how fixed-length chunking splits markdown table headers from data rows."""
+    chunks = [manual_md[i : i + chunk_size] for i in range(0, len(manual_md), chunk_size)]
+    header_chunks = [i for i, c in enumerate(chunks) if "| 모델명 |" in c]
+    data_only_chunks = [
+        i for i, c in enumerate(chunks) if ("| bge-m3 |" in c or "| colqwen2-mv |" in c) and "| 모델명 |" not in c
+    ]
     return {
         "chunk_size": chunk_size,
-        "chunk_count": len(chunks),
-        "broken_table_chunks": broken_table_rows,
-        "data_rows_missing_header": data_without_header,
-        "table_split_detected": data_without_header > 0,
+        "total_chunks": len(chunks),
+        "header_chunks": header_chunks,
+        "orphaned_data_chunks": data_only_chunks,
+        "table_split_detected": len(data_only_chunks) > 0,
     }
 
 
-def exact_knn_bruteforce(query_vec: np.ndarray, matrix: np.ndarray, doc_ids: list[str], top_k: int = 3) -> list[tuple[str, float]]:
-    q_norm = query_vec / (np.linalg.norm(query_vec) + 1e-12)
-    m_norm = matrix / (np.linalg.norm(matrix, axis=1, keepdims=True) + 1e-12)
-    sims = m_norm @ q_norm
-    order = np.argsort(-sims)[:top_k]
-    return [(doc_ids[i], round(float(sims[i]), 4)) for i in order]
+def exact_knn_demo(seed: int = 42, n_items: int = 128, dim: int = 32) -> dict[str, Any]:
+    rng = np.random.default_rng(seed)
+    matrix = rng.normal(size=(n_items, dim))
+    matrix /= np.linalg.norm(matrix, axis=1, keepdims=True)
+    target_idx = 17
+    query = matrix[target_idx] + rng.normal(scale=0.05, size=dim)
+    query /= np.linalg.norm(query)
+    sims = matrix @ query
+    top1 = int(np.argmax(sims))
+    return {
+        "n_items": n_items,
+        "dim": dim,
+        "target_idx": target_idx,
+        "top1_idx": top1,
+        "top1_sim": round(float(sims[top1]), 4),
+        "exact_knn_top1_is_target": top1 == target_idx,
+    }
 
 
 def run_expert() -> dict[str, Any]:
     seed_everything(42)
-    docs = [
-        Document("d1", "Okapi BM25 scores term frequency saturation and document length normalization."),
-        Document("d2", "Inverted index enables fast boolean AND OR NOT lexical retrieval."),
-        Document("d3", "Fixed chunking breaks markdown table headers from numeric rows."),
-        Document("d4", "Exact k-NN performs brute force cosine scan over every dense vector."),
-        Document("d5", "BM25 BM25 sparse search baseline for hybrid RAG ranking."),
-    ]
-    engine = ClassicSearchEngine(docs, BM25Config(k1=1.5, b=0.75))
-    timings: dict[str, float] = {}
+    raw_docs = [r for r in load_knowledge_docs() if not r["is_poisoned"]]
+    docs = {r["doc_id"]: r["text"] for r in raw_docs}
+    manual_md = load_enterprise_manuals()
 
-    with measure_latency("bm25_ms", timings):
-        bm25_top = engine.bm25_search("BM25 length normalization", top_k=3)
+    with measure_latency("ch01_bm25") as timer:
+        inv: dict[str, set[str]] = defaultdict(set)
+        for did, txt in docs.items():
+            for t in tokenize(txt):
+                inv[t].add(did)
 
-    bool_res = engine.boolean_search(must=["bm25"], must_not=["inverted"])
-    split_report = analyze_fixed_chunk_table_splits(MARKDOWN_CLAUSE_DOC, chunk_size=45)
+        bm25 = OkapiBM25(docs)
+        top3 = bm25.search("bm25 okapi 용어 빈도 포화 길이 정규화", top_k=3)
+        bool_res = sorted(inv.get("bm25", set()) - inv.get("dense", set()))
+        table_analysis = analyze_fixed_chunk_table_split(manual_md, chunk_size=160)
+        knn_res = exact_knn_demo()
 
-    rng = np.random.default_rng(42)
-    corpus_vecs = rng.normal(size=(500, 64)).astype(np.float32)
-    doc_ids = [f"vec_{i:03d}" for i in range(500)]
-    q_vec = corpus_vecs[7] + rng.normal(scale=0.05, size=(64,)).astype(np.float32)
-    with measure_latency("exact_knn_ms", timings):
-        knn_top = exact_knn_bruteforce(q_vec, corpus_vecs, doc_ids, top_k=3)
-
-    return {
-        "chapter": "ch01_expert",
-        "bm25_top3": bm25_top,
-        "boolean_bm25_not_inverted": bool_res,
-        "fixed_chunk_table_analysis": split_report,
-        "exact_knn_top3": knn_top,
-        "exact_knn_top1_is_target": knn_top[0][0] == "vec_007",
-        "timings_ms": timings,
+    result = {
+        "corpus_size": len(docs),
+        "bm25_top3": top3,
+        "boolean_bm25_not_dense": bool_res,
+        "fixed_chunk_table_analysis": table_analysis,
+        "exact_knn": knn_res,
+        "exact_knn_top1_is_target": knn_res["exact_knn_top1_is_target"],
+        "elapsed_ms": timer["ms"],
     }
+    out_path = save_output_json("ch01_bm25_report.json", result)
+    result["output_file"] = str(out_path.relative_to(_REPO_ROOT))
+    return result
 
 
 if __name__ == "__main__":
-    print_report("Ch01 Expert - BM25, Table Split & Exact k-NN", run_expert())
+    print_report("ch01_expert", run_expert())

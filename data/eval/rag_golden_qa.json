@@ -1,0 +1,145 @@
+{
+  "synonyms": {
+    "환불": [
+      "반환",
+      "취소",
+      "refund"
+    ],
+    "검색": [
+      "조회",
+      "retrieval",
+      "search"
+    ],
+    "벡터": [
+      "임베딩",
+      "dense",
+      "embedding"
+    ],
+    "리랭크": [
+      "재순위",
+      "rerank",
+      "cross-encoder"
+    ],
+    "보안": [
+      "권한",
+      "rbac",
+      "acl"
+    ]
+  },
+  "queries": [
+    {
+      "qid": "q1",
+      "query": "bm25 용어 빈도 포화 길이 정규화",
+      "relevant": [
+        "d1"
+      ],
+      "graded": {
+        "d1": 3,
+        "d5": 1
+      }
+    },
+    {
+      "qid": "q2",
+      "query": "역색인 Boolean 검색 포스팅",
+      "relevant": [
+        "d2"
+      ],
+      "graded": {
+        "d2": 3,
+        "d1": 1
+      }
+    },
+    {
+      "qid": "q3",
+      "query": "bm25 dense RRF 하이브리드 결합",
+      "relevant": [
+        "d3"
+      ],
+      "graded": {
+        "d3": 3,
+        "d1": 1,
+        "d6": 1
+      }
+    },
+    {
+      "qid": "q4",
+      "query": "HNSW 계층 그래프 근사 탐색",
+      "relevant": [
+        "d4"
+      ],
+      "graded": {
+        "d4": 3,
+        "d5": 1
+      }
+    },
+    {
+      "qid": "q5",
+      "query": "Matryoshka MRL 차원 슬라이싱",
+      "relevant": [
+        "d5"
+      ],
+      "graded": {
+        "d5": 3,
+        "d4": 1
+      }
+    },
+    {
+      "qid": "q6",
+      "query": "Cross-Encoder 리랭커 공동 어텐션",
+      "relevant": [
+        "d6"
+      ],
+      "graded": {
+        "d6": 3,
+        "d3": 1
+      }
+    },
+    {
+      "qid": "q7",
+      "query": "미사용 상품 환불 기간 7일 규정",
+      "relevant": [
+        "d7",
+        "d8"
+      ],
+      "graded": {
+        "d7": 3,
+        "d8": 2
+      }
+    },
+    {
+      "qid": "q8",
+      "query": "SHA-256 해시 증분 색인 비용",
+      "relevant": [
+        "d10"
+      ],
+      "graded": {
+        "d10": 3,
+        "d11": 1
+      }
+    },
+    {
+      "qid": "q9",
+      "query": "코사인 유사도 시맨틱 캐시 가속",
+      "relevant": [
+        "d11"
+      ],
+      "graded": {
+        "d11": 3,
+        "d4": 1
+      }
+    },
+    {
+      "qid": "q10",
+      "query": "RAG 검색 품질 및 반환 정책",
+      "relevant": [
+        "d7",
+        "d3"
+      ],
+      "graded": {
+        "d7": 3,
+        "d3": 2,
+        "d6": 1
+      }
+    }
+  ]
+}

@@ -162,3 +162,6 @@ cython_debug/
 .env
 codes/langGraphs/.langgraph_api/*
 !dockers/.env
+
+# Lecture runtime outputs (keep committed data/ assets tracked)
+data/outputs/

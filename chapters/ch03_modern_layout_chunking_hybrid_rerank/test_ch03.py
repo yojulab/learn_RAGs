@@ -1,4 +1,4 @@
-"""Tests for Ch03: Layout Chunking, Matryoshka, RRF, and Cross-Encoder Reranking."""
+"""Tests for Ch03: Decision Matrix, Layout Chunking, MRL, HNSW, RRF & Reranking."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+REPO_ROOT = HERE.parents[1]
 
 
 def _load(name: str, filename: str):
@@ -28,6 +29,10 @@ def test_ch03_beginner():
 def test_ch03_expert():
     mod = _load("rag_ch03_exp", "02_expert.py")
     res = mod.run_expert()
+    assert res["decision_matrix"]["recommended"] == "rag"
     assert res["all_table_headers_preserved"] is True
+    assert res["table_chunk_count"] >= 4
+    assert res["hnsw_recall_at_3"] >= 0.66
     assert res["recall_at_3_rerank"] == 1.0
     assert res["recall_at_1_rerank"] >= res["recall_at_1_bm25"]
+    assert (REPO_ROOT / "data/outputs/ch03_hybrid_hnsw.json").is_file()

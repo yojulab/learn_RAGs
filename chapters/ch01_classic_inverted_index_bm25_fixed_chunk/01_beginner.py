@@ -1,60 +1,49 @@
-"""Beginner: Minimal Inverted Index, Boolean Query, and Fixed-Length Chunking."""
+"""Beginner demo: Inverted index, Boolean search, and fixed-length chunking."""
 
 from __future__ import annotations
 
-import re
+import sys
 from collections import defaultdict
+from pathlib import Path
 from typing import Any
 
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
 from shared.env_config import print_report, seed_everything
-
-SAMPLE_DOCS = {
-    "d1": "RAG pipeline uses inverted index and BM25 lexical scoring.",
-    "d2": "Vector search uses dense embeddings and cosine similarity.",
-    "d3": "Hybrid RAG combines BM25 sparse search with dense vector search.",
-    "d4": "Security policy requires RBAC filtering before LLM generation.",
-}
-
-
-def tokenize(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9_]+", text.lower())
+from shared.lecture_data import load_enterprise_manuals, load_knowledge_docs
 
 
 def build_inverted_index(docs: dict[str, str]) -> dict[str, set[str]]:
-    index: dict[str, set[str]] = defaultdict(set)
+    idx: dict[str, set[str]] = defaultdict(set)
     for doc_id, text in docs.items():
-        for token in tokenize(text):
-            index[token].add(doc_id)
-    return dict(index)
+        for token in text.lower().split():
+            idx[token].add(doc_id)
+    return dict(idx)
 
 
-def boolean_query(index: dict[str, set[str]], must: list[str], exclude: list[str] | None = None) -> list[str]:
-    sets = [index.get(t.lower(), set()) for t in must]
-    result = set.intersection(*sets) if sets else set()
-    for term in exclude or []:
-        result -= index.get(term.lower(), set())
-    return sorted(result)
-
-
-def fixed_chunk(text: str, size: int = 32) -> list[str]:
+def fixed_chunk(text: str, size: int = 80) -> list[str]:
     return [text[i : i + size] for i in range(0, len(text), size)]
 
 
 def run_beginner() -> dict[str, Any]:
     seed_everything(42)
-    index = build_inverted_index(SAMPLE_DOCS)
-    and_hits = boolean_query(index, must=["bm25", "search"])
-    not_hits = boolean_query(index, must=["rag"], exclude=["vector"])
-    chunks = fixed_chunk(SAMPLE_DOCS["d3"], size=28)
+    rows = [r for r in load_knowledge_docs() if not r["is_poisoned"]][:5]
+    docs = {r["doc_id"]: r["text"] for r in rows}
+    idx = build_inverted_index(docs)
+    and_bm25_search = sorted(idx.get("bm25", set()) & idx.get("rrf", set()))
+    not_rag_vector = sorted(idx.get("bm25", set()) - idx.get("dense", set()))
+
+    manual = load_enterprise_manuals()
+    chunks = fixed_chunk(manual, size=120)
     return {
-        "chapter": "ch01_beginner",
-        "vocab_size": len(index),
-        "and_query_bm25_search": and_hits,
-        "not_query_rag_minus_vector": not_hits,
+        "doc_count": len(docs),
+        "and_query_bm25_rrf": and_bm25_search,
+        "not_query_bm25_minus_dense": not_rag_vector,
         "fixed_chunk_count": len(chunks),
-        "chunks": chunks,
     }
 
 
 if __name__ == "__main__":
-    print_report("Ch01 Beginner - Inverted Index & Fixed Chunking", run_beginner())
+    print_report("ch01_beginner", run_beginner())
